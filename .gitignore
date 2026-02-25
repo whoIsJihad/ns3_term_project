@@ -1,0 +1,79 @@
+# Build outputs
+build/
+cmake-cache/
+*.o
+*.a
+*.so
+*.dylib
+*.dll
+
+# Executables
+ns3
+*.exe
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+*.pyc
+
+# IDE & Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+*.sublime-workspace
+.clang-format
+.clang-tidy
+
+# Temporary & Lock files
+*.lock
+.lock-*
+*.tmp
+*.temp
+
+# Tutorial & Documentation (keep README but ignore learning material)
+2105011_learning/
+doc/
+TUTORIAL_*.md
+LEARNING_*.md
+*_EXPLANATION.md
+*_EXPLAINED.md
+*_SIMPLE.md
+
+# Simulation Results & Data (generated, not source)
+experiment_results/
+*.csv
+test.csv
+*.tr
+*.dat
+*.log
+experiment_run.log
+
+# IDE project files
+ns3_project/
+
+# Misc generated files
+DELAY_CALCULATION_EXPLAINED.md
+FINAL_SUMMARY_HYBRID.md
+HYBRID_AQM_EXPLAINED.md
+HYBRID_AQM_SIMPLE.md
+IMPLEMENTATION_STATUS.md
+QUICK_START_GUIDE.md
+README_AQM_PROJECT.md
+context.md
+notes_end_to_end.md
+algo_high_level.md
+graph_trends.md
+
+# Keep important source files tracked:
+# - scratch/**  (simulation code)
+# - src/**      (NS-3 framework)
+# - contrib/**  (custom modules)
+# - *.cc, *.h   (C++ source)
