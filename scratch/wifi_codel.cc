@@ -18,10 +18,11 @@ main(int argc, char* argv[])
 {
     uint32_t nNodes = 20;
     uint32_t nFlows = 10;
-    uint32_t packetsPerSecond = 1000;
+    uint32_t packetsPerSecond = 120;
     uint32_t packetSize = 1024;
-    uint32_t queueSizePackets = 200;
+    uint32_t queueSizePackets = 60;
     uint32_t hotspotNode = 0;
+    uint32_t bottleneckReceiver = 1;
     bool singleBottleneck = true;
     double nodeSpeed = 0.0;
     double pauseTime = 0.0;
@@ -41,6 +42,9 @@ main(int argc, char* argv[])
     cmd.AddValue("queueSizePackets", "Queue limit in packets for queue disc", queueSizePackets);
     cmd.AddValue("singleBottleneck", "If true, all flows originate from hotspotNode", singleBottleneck);
     cmd.AddValue("hotspotNode", "Node id to use as common sender when singleBottleneck=true", hotspotNode);
+    cmd.AddValue("bottleneckReceiver",
+                 "Node id to use as common receiver when singleBottleneck=true",
+                 bottleneckReceiver);
     cmd.AddValue("nodeSpeed", "Node speed (m/s)", nodeSpeed);
     cmd.AddValue("pauseTime", "Pause time for random waypoint (s)", pauseTime);
     cmd.AddValue("areaSize", "Square area side length for node placement (m)", areaSize);
@@ -51,10 +55,12 @@ main(int argc, char* argv[])
     cmd.Parse(argc, argv);
 
     if (nNodes < 2 || nFlows == 0 || packetSize == 0 || queueSizePackets == 0 || hotspotNode >= nNodes ||
+        bottleneckReceiver >= nNodes ||
         nFlows > static_cast<uint32_t>(65535 - basePort) || appStopTime <= appStartTime || simStopTime <= appStopTime)
     {
         NS_LOG_UNCOND("Invalid parameters.");
-        NS_LOG_UNCOND("Require nNodes>=2, nFlows>0, packetSize>0, queueSizePackets>0, hotspotNode<nNodes,");
+        NS_LOG_UNCOND("Require nNodes>=2, nFlows>0, packetSize>0, queueSizePackets>0,");
+        NS_LOG_UNCOND("hotspotNode<nNodes, bottleneckReceiver<nNodes,");
         NS_LOG_UNCOND("nFlows<=(65535-basePort), appStartTime<appStopTime<simStopTime.");
         return 1;
     }
@@ -119,9 +125,22 @@ main(int argc, char* argv[])
     stack.Install(nodes);
 
     TrafficControlHelper tch;
-    tch.SetRootQueueDisc("ns3::CoDelQueueDisc");
-    QueueDiscContainer qdiscs = tch.Install(devices);
-    NS_ABORT_MSG_IF(qdiscs.GetN() != devices.GetN(), "Queue disc installation failed on one or more devices");
+    tch.SetRootQueueDisc("ns3::CoDelQueueDisc",
+                         "Target",
+                         TimeValue(MilliSeconds(5)),
+                         "Interval",
+                         TimeValue(MilliSeconds(50)));
+    NetDeviceContainer queueDevices;
+    if (singleBottleneck)
+    {
+        queueDevices.Add(devices.Get(hotspotNode));
+    }
+    else
+    {
+        queueDevices = devices;
+    }
+    QueueDiscContainer qdiscs = tch.Install(queueDevices);
+    NS_ABORT_MSG_IF(qdiscs.GetN() != queueDevices.GetN(), "Queue disc installation failed on one or more devices");
 
     QueueSize maxQueueSize(std::to_string(queueSizePackets) + "p");
     for (uint32_t i = 0; i < qdiscs.GetN(); ++i)
@@ -147,7 +166,7 @@ main(int argc, char* argv[])
         if (singleBottleneck)
         {
             srcId = hotspotNode;
-            dstId = (hotspotNode + 1 + i) % nNodes;
+            dstId = bottleneckReceiver;
             if (dstId == srcId)
             {
                 dstId = (dstId + 1) % nNodes;
