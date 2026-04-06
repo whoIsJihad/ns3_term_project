@@ -17,19 +17,23 @@ os.makedirs(RESULTS_DIR, exist_ok=True)
 WIFI_CSV = os.path.join(RESULTS_DIR, 'wifi_mobile_results_all_algos.csv')
 WPAN_CSV = os.path.join(RESULTS_DIR, 'wpan_static_results_all_algos.csv')
 
-# Variations (Scaled back to prevent CPU/RAM exhaustion)
+# Variations (chosen to exercise queue behavior and expose AQM differences)
 algorithms = ['hybrid', 'red', 'codel', 'pie', 'droptail']
 nodes_list = [10, 20]
-flows_list = [5]
-pps_list = [500, 1500, 3000, 5000]
+flows_list = [8]
+pps_list = [2000, 5000, 9000]
 speed_list = [0]
 
 PACKET_SIZE = 1024
-AREA_SIZE = 150
+QUEUE_SIZE_PACKETS = 200
+AREA_SIZE = 120
+MAX_RANGE_FACTOR = 2.0
 PAUSE_TIME = 0
 APP_START_TIME = 5
 APP_STOP_TIME = 15
 SIM_STOP_TIME = 20
+SINGLE_BOTTLENECK = 1
+HOTSPOT_NODE = 0
 
 
 def _extract_csv_line(stdout_text):
@@ -47,6 +51,8 @@ def run_sim(command):
 
     if result.returncode != 0:
         print("  ERROR: simulation command failed")
+        if result.stdout.strip():
+            print(f"  stdout: {result.stdout.strip().splitlines()[-1]}")
         if result.stderr.strip():
             print(f"  stderr: {result.stderr.strip().splitlines()[-1]}")
         return ""
@@ -110,13 +116,17 @@ def main():
                             cmd = [
                                 './ns3', 'run', 
                                 f'wifi_{algo} --nNodes={n} --nFlows={fl} --packetsPerSecond={pps} '
-                                f'--packetSize={PACKET_SIZE} --nodeSpeed={spd} --pauseTime={PAUSE_TIME} '
-                                f'--areaSize={AREA_SIZE} --appStartTime={APP_START_TIME} '
+                                f'--packetSize={PACKET_SIZE} --queueSizePackets={QUEUE_SIZE_PACKETS} '
+                                f'--singleBottleneck={SINGLE_BOTTLENECK} --hotspotNode={HOTSPOT_NODE} '
+                                f'--nodeSpeed={spd} --pauseTime={PAUSE_TIME} --areaSize={AREA_SIZE} '
+                                f'--maxRangeFactor={MAX_RANGE_FACTOR} --appStartTime={APP_START_TIME} '
                                 f'--appStopTime={APP_STOP_TIME} --simStopTime={SIM_STOP_TIME}'
                             ]
                             res = run_sim(cmd)
                             if res and len(res.split(',')) == 9:
                                 writer.writerow(res.split(','))
+                            else:
+                                print(f"  WARNING: skipping invalid row for algo={algo}, n={n}, flows={fl}, pps={pps}, speed={spd}")
 
     # print(f"Saving WPAN results to {WPAN_CSV}")
     # with open(WPAN_CSV, 'w', newline='') as f:

@@ -20,29 +20,42 @@ main(int argc, char* argv[])
     uint32_t nFlows = 10;
     uint32_t packetsPerSecond = 1000;
     uint32_t packetSize = 1024;
+    uint32_t queueSizePackets = 200;
+    uint32_t hotspotNode = 0;
+    bool singleBottleneck = true;
     double nodeSpeed = 0.0;
     double pauseTime = 0.0;
     double areaSize = 150.0;
+    double maxRangeFactor = 1.5;
     double appStartTime = 5.0;
     double appStopTime = 15.0;
     double simStopTime = 20.0;
+
+    const uint16_t basePort = 9000;
 
     CommandLine cmd;
     cmd.AddValue("nNodes", "Number of nodes", nNodes);
     cmd.AddValue("nFlows", "Number of flows", nFlows);
     cmd.AddValue("packetsPerSecond", "Packets per second per flow", packetsPerSecond);
     cmd.AddValue("packetSize", "Packet size in bytes", packetSize);
+    cmd.AddValue("queueSizePackets", "Queue limit in packets for queue disc", queueSizePackets);
+    cmd.AddValue("singleBottleneck", "If true, all flows originate from hotspotNode", singleBottleneck);
+    cmd.AddValue("hotspotNode", "Node id to use as common sender when singleBottleneck=true", hotspotNode);
     cmd.AddValue("nodeSpeed", "Node speed (m/s)", nodeSpeed);
     cmd.AddValue("pauseTime", "Pause time for random waypoint (s)", pauseTime);
     cmd.AddValue("areaSize", "Square area side length for node placement (m)", areaSize);
+    cmd.AddValue("maxRangeFactor", "Radio max range multiplier over areaSize", maxRangeFactor);
     cmd.AddValue("appStartTime", "Application start time (s)", appStartTime);
     cmd.AddValue("appStopTime", "Application stop time (s)", appStopTime);
     cmd.AddValue("simStopTime", "Simulation stop time (s)", simStopTime);
     cmd.Parse(argc, argv);
 
-    if (nNodes < 2 || nFlows == 0 || packetSize == 0 || appStopTime <= appStartTime || simStopTime <= appStopTime)
+    if (nNodes < 2 || nFlows == 0 || packetSize == 0 || queueSizePackets == 0 || hotspotNode >= nNodes ||
+        nFlows > static_cast<uint32_t>(65535 - basePort) || appStopTime <= appStartTime || simStopTime <= appStopTime)
     {
-        NS_LOG_UNCOND("Invalid parameters. Require nNodes>=2, nFlows>0, packetSize>0, appStartTime<appStopTime<simStopTime.");
+        NS_LOG_UNCOND("Invalid parameters.");
+        NS_LOG_UNCOND("Require nNodes>=2, nFlows>0, packetSize>0, queueSizePackets>0, hotspotNode<nNodes,");
+        NS_LOG_UNCOND("nFlows<=(65535-basePort), appStartTime<appStopTime<simStopTime.");
         return 1;
     }
 
@@ -51,9 +64,23 @@ main(int argc, char* argv[])
 
     WifiHelper wifi;
     wifi.SetStandard(WIFI_STANDARD_80211g);
+    wifi.SetRemoteStationManager("ns3::ConstantRateWifiManager",
+                                 "DataMode",
+                                 StringValue("ErpOfdmRate6Mbps"),
+                                 "ControlMode",
+                                 StringValue("ErpOfdmRate6Mbps"));
+
     YansWifiPhyHelper wifiPhy;
     YansWifiChannelHelper wifiChannel = YansWifiChannelHelper::Default();
+    double maxRange = areaSize * maxRangeFactor;
+    if (maxRange < 1.0)
+    {
+        maxRange = 1.0;
+    }
+    wifiChannel.AddPropagationLoss("ns3::RangePropagationLossModel", "MaxRange", DoubleValue(maxRange));
     wifiPhy.SetChannel(wifiChannel.Create());
+    wifiPhy.Set("TxPowerStart", DoubleValue(18.0));
+    wifiPhy.Set("TxPowerEnd", DoubleValue(18.0));
 
     WifiMacHelper wifiMac;
     wifiMac.SetType("ns3::AdhocWifiMac");
@@ -68,15 +95,22 @@ main(int argc, char* argv[])
     Ptr<PositionAllocator> positionAllocator = pos.Create()->GetObject<PositionAllocator>();
     mobility.SetPositionAllocator(positionAllocator);
 
-    std::string speedStr = "ns3::ConstantRandomVariable[Constant=" + std::to_string(nodeSpeed) + "]";
-    std::string pauseStr = "ns3::ConstantRandomVariable[Constant=" + std::to_string(pauseTime) + "]";
-    mobility.SetMobilityModel("ns3::RandomWaypointMobilityModel",
-                              "Speed",
-                              StringValue(speedStr),
-                              "Pause",
-                              StringValue(pauseStr),
-                              "PositionAllocator",
-                              PointerValue(positionAllocator));
+    if (nodeSpeed <= 0.0)
+    {
+        mobility.SetMobilityModel("ns3::ConstantPositionMobilityModel");
+    }
+    else
+    {
+        std::string speedStr = "ns3::ConstantRandomVariable[Constant=" + std::to_string(nodeSpeed) + "]";
+        std::string pauseStr = "ns3::ConstantRandomVariable[Constant=" + std::to_string(pauseTime) + "]";
+        mobility.SetMobilityModel("ns3::RandomWaypointMobilityModel",
+                                  "Speed",
+                                  StringValue(speedStr),
+                                  "Pause",
+                                  StringValue(pauseStr),
+                                  "PositionAllocator",
+                                  PointerValue(positionAllocator));
+    }
     mobility.Install(nodes);
 
     AodvHelper aodv;
@@ -89,6 +123,12 @@ main(int argc, char* argv[])
     QueueDiscContainer qdiscs = tch.Install(devices);
     NS_ABORT_MSG_IF(qdiscs.GetN() != devices.GetN(), "Queue disc installation failed on one or more devices");
 
+    QueueSize maxQueueSize(std::to_string(queueSizePackets) + "p");
+    for (uint32_t i = 0; i < qdiscs.GetN(); ++i)
+    {
+        qdiscs.Get(i)->SetMaxSize(maxQueueSize);
+    }
+
     Ipv4AddressHelper address;
     address.SetBase("10.1.1.0", "255.255.255.0");
     Ipv4InterfaceContainer interfaces = address.Assign(devices);
@@ -99,17 +139,28 @@ main(int argc, char* argv[])
     WifiRadioEnergyModelHelper radioEnergyHelper;
     radioEnergyHelper.Install(devices, sources);
 
-    const uint16_t basePort = 9000;
     for (uint32_t i = 0; i < nFlows; ++i)
     {
         uint32_t srcId = i % nNodes;
         uint32_t dstId = (i + 1) % nNodes;
+
+        if (singleBottleneck)
+        {
+            srcId = hotspotNode;
+            dstId = (hotspotNode + 1 + i) % nNodes;
+            if (dstId == srcId)
+            {
+                dstId = (dstId + 1) % nNodes;
+            }
+        }
+
         uint16_t flowPort = static_cast<uint16_t>(basePort + i);
 
         OnOffHelper onoff("ns3::UdpSocketFactory", InetSocketAddress(interfaces.GetAddress(dstId), flowPort));
         onoff.SetAttribute("OnTime", StringValue("ns3::ConstantRandomVariable[Constant=1]"));
         onoff.SetAttribute("OffTime", StringValue("ns3::ConstantRandomVariable[Constant=0]"));
         onoff.SetAttribute("PacketSize", UintegerValue(packetSize));
+
         uint64_t flowDataRate = static_cast<uint64_t>(packetsPerSecond) * packetSize * 8;
         onoff.SetAttribute("DataRate", DataRateValue(DataRate(flowDataRate)));
 
@@ -131,26 +182,37 @@ main(int argc, char* argv[])
 
     monitor->CheckForLostPackets();
     FlowMonitor::FlowStatsContainer stats = monitor->GetFlowStats();
+    Ptr<Ipv4FlowClassifier> classifier = DynamicCast<Ipv4FlowClassifier>(flowmon.GetClassifier());
+    NS_ABORT_MSG_IF(classifier == nullptr, "Failed to get Ipv4FlowClassifier");
 
-    double totalThroughputMbps = 0.0;
+    uint64_t totalRxBytes = 0;
     double totalDelayMs = 0.0;
     uint64_t totalDelaySamples = 0;
-    uint32_t rxPackets = 0;
-    uint32_t txPackets = 0;
+    uint64_t rxPackets = 0;
+    uint64_t txPackets = 0;
     double appDuration = appStopTime - appStartTime;
 
     for (auto const& iter : stats)
     {
+        Ipv4FlowClassifier::FiveTuple tuple = classifier->FindFlow(iter.first);
+
+        if (tuple.protocol != 17 || tuple.destinationPort < basePort || tuple.destinationPort >= basePort + nFlows)
+        {
+            continue;
+        }
+
         txPackets += iter.second.txPackets;
         rxPackets += iter.second.rxPackets;
+        totalRxBytes += iter.second.rxBytes;
+
         if (iter.second.rxPackets > 0)
         {
-            totalThroughputMbps += iter.second.rxBytes * 8.0 / (appDuration * 1000.0 * 1000.0);
             totalDelayMs += iter.second.delaySum.GetSeconds() * 1000.0;
             totalDelaySamples += iter.second.rxPackets;
         }
     }
 
+    double totalThroughputMbps = appDuration > 0.0 ? totalRxBytes * 8.0 / (appDuration * 1000.0 * 1000.0) : 0.0;
     double avgDelayMs = totalDelaySamples > 0 ? totalDelayMs / static_cast<double>(totalDelaySamples) : 0.0;
     double pdr = txPackets > 0 ? static_cast<double>(rxPackets) * 100.0 / static_cast<double>(txPackets) : 0.0;
     double dropRatio = txPackets > 0 ? static_cast<double>(txPackets - rxPackets) * 100.0 / static_cast<double>(txPackets) : 0.0;
