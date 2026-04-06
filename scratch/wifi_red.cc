@@ -24,7 +24,7 @@ main(int argc, char* argv[])
     uint32_t hotspotNode = 0;
     uint32_t bottleneckReceiver = 1;
     bool singleBottleneck = true;
-    double nodeSpeed = 0.0;
+    double nodeSpeed = 5.0;
     double pauseTime = 0.0;
     double areaSize = 150.0;
     double maxRangeFactor = 1.5;

@@ -1,6 +1,6 @@
 
 1.  **Wireless 802.11 (Mobile)**
-2.  **Wireless 802.15.4 (Static)**
+2.  wired
 
 
 ---
@@ -23,23 +23,6 @@ Use this prompt to generate the C++ script for your first required network type.
 >    - Packet Drop Ratio.
 > 7. **Energy:** Include `WifiRadioEnergyModel` and `BasicEnergySource` to measure total energy consumption.
 > 8. **Output:** Print the results in a single-line CSV format to the console for easy data collection."
-
----
-
-### Prompt 2: For the 802.15.4 Static Simulation
-Use this prompt to generate the script for your second required network type.
-
-> **Prompt:** "I have an ns-3 AQM algorithm implemented as a QueueDisc called hybrid AQM. I need an ns-3 C++ simulation script for a **Wireless 802.15.4 (LR-WPAN) Static Network**.
->
-> **Requirements:**
-> 1. **Network:** Use `LrWpanHelper` and `StaticMobilityModel`.
-> 2. **Topology:** Arrange nodes in a square grid. The side length of the grid should be a command-line argument called `coverageArea`.
-> 3. **Traffic:** Use `OnOffApplication` (UDP) and ensure `Ipv4StaticRouting` is used.
-> 4. **AQM Integration:** Install `hybridAQMv2` on the nodes' wireless interfaces.
-> 5. **Command Line Arguments:** Make these variable: `nNodes` (20-100), `nFlows` (10-50), `packetsPerSecond` (100-500), and `txRangeMultiplier` (to adjust coverage area).
-> 6. **Metrics:** Integrate `FlowMonitor` for Throughput, Delay, PDR, and Drop Ratio.
-> 7. **Energy:** Use `SimpleDeviceEnergyModel` (standard for 802.15.4 in ns-3) to measure energy consumption.
-> 8. **Output:** The script should output the final average metrics to the console in a structured way."
 
 ---
 
