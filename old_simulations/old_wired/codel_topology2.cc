@@ -27,15 +27,23 @@ int main(int argc, char* argv[])
     uint32_t latency = 10;
     std::string outputFile = "codel_topology2_results.csv";
     uint32_t queueSize = 100;
+    double simulationTime = 30.0;
+    uint64_t incomingPressureRatio = 25;
+    double accessDelayMs = 2.0;
+    double flow2StartTime = 0.0;
     
     CommandLine cmd;
     cmd.AddValue("bandwidth", "Bottleneck link bandwidth in Mbps", bottleneckBandwidth);
     cmd.AddValue("latency", "Link latency in ms", latency);
     cmd.AddValue("queueSize", "Queue size in packets", queueSize);
+    cmd.AddValue("simulationTime", "Simulation time in seconds", simulationTime);
+    cmd.AddValue("incomingPressureRatio", "Incoming link bandwidth ratio over bottleneck", incomingPressureRatio);
+    cmd.AddValue("accessDelayMs", "Access link delay in ms", accessDelayMs);
+    cmd.AddValue("flow2StartTime", "Flow 2 application start time in seconds", flow2StartTime);
     cmd.AddValue("outputFile", "Output CSV file", outputFile);
     cmd.Parse(argc, argv);
     
-    uint64_t incomingBandwidth = bottleneckBandwidth * 25; // HIGH PRESSURE: 25x ratio
+    uint64_t incomingBandwidth = bottleneckBandwidth * incomingPressureRatio;
     
     std::cout << "====================================================\n";
     std::cout << "CoDel - TOPOLOGY 2: Dual-Path Competing Flows\n";
@@ -47,7 +55,7 @@ int main(int argc, char* argv[])
     
     PointToPointHelper p2pFast, p2pBottleneck;
     p2pFast.SetDeviceAttribute("DataRate", StringValue(std::to_string(incomingBandwidth) + "Mbps"));
-    p2pFast.SetChannelAttribute("Delay", StringValue("2ms"));
+    p2pFast.SetChannelAttribute("Delay", StringValue(std::to_string(accessDelayMs) + "ms"));
     
     p2pBottleneck.SetDeviceAttribute("DataRate", StringValue(std::to_string(bottleneckBandwidth) + "Mbps"));
     p2pBottleneck.SetChannelAttribute("Delay", StringValue(std::to_string(latency) + "ms"));
@@ -91,28 +99,28 @@ int main(int argc, char* argv[])
     sender1.SetAttribute("MaxBytes", UintegerValue(0));
     ApplicationContainer senderApp1 = sender1.Install(nodes.Get(0));
     senderApp1.Start(Seconds(0));
-    senderApp1.Stop(Seconds(30));
+    senderApp1.Stop(Seconds(simulationTime));
     
     BulkSendHelper sender2("ns3::TcpSocketFactory", InetSocketAddress(destAddress, port2));
     sender2.SetAttribute("MaxBytes", UintegerValue(0));
     ApplicationContainer senderApp2 = sender2.Install(nodes.Get(1));
-    senderApp2.Start(Seconds(0));
-    senderApp2.Stop(Seconds(30));
+    senderApp2.Start(Seconds(flow2StartTime));
+    senderApp2.Stop(Seconds(simulationTime));
     
     PacketSinkHelper receiver("ns3::TcpSocketFactory", InetSocketAddress(Ipv4Address::GetAny(), port1));
     ApplicationContainer receiverApp1 = receiver.Install(nodes.Get(3));
     receiverApp1.Start(Seconds(0));
-    receiverApp1.Stop(Seconds(30));
+    receiverApp1.Stop(Seconds(simulationTime));
     
     PacketSinkHelper receiver2("ns3::TcpSocketFactory", InetSocketAddress(Ipv4Address::GetAny(), port2));
     ApplicationContainer receiverApp2 = receiver2.Install(nodes.Get(3));
     receiverApp2.Start(Seconds(0));
-    receiverApp2.Stop(Seconds(30));
+    receiverApp2.Stop(Seconds(simulationTime));
     
     FlowMonitorHelper flowmon;
     Ptr<FlowMonitor> monitor = flowmon.InstallAll();
     
-    Simulator::Stop(Seconds(30));
+    Simulator::Stop(Seconds(simulationTime));
     Simulator::Run();
     
     monitor->CheckForLostPackets();
@@ -150,8 +158,8 @@ int main(int argc, char* argv[])
         totalLoss /= numFlows;
     }
     // Subtract base propagation delay to isolate queueing delay
-    // fast link (2ms) + bottleneck link (latency ms)
-    double basePropDelay = 2.0 + (double)latency;
+    // fast link (accessDelayMs) + bottleneck link (latency ms)
+    double basePropDelay = accessDelayMs + (double)latency;
     totalDelay = (totalDelay > basePropDelay) ? (totalDelay - basePropDelay) : 0.0;
     
     double fairnessIndex = 0;
@@ -166,10 +174,18 @@ int main(int argc, char* argv[])
     std::cout << "RESULTS - Topology 2 (CoDel):\n";
     std::cout << "  Delay: " << totalDelay << " ms, Fairness: " << fairnessIndex << "\n";
     
+    std::ifstream existingFile(outputFile);
+    bool writeHeader = !existingFile.good() ||
+                       existingFile.peek() == std::ifstream::traits_type::eof();
+    existingFile.close();
+
     std::ofstream out(outputFile, std::ios::app);
-    out << "Algorithm,Topology,Bandwidth(Mbps),Latency(ms),QueueSize(packets),"
-        << "AvgQueueDelay(ms),AvgThroughput(Mbps),AvgLoss(%),FairnessIndex\n";
-    out << "CoDel,2," << bottleneckBandwidth << "," << latency << "," << queueSize << ","
+    if (writeHeader)
+    {
+        out << "Algorithm,Topology,Bandwidth(Mbps),Latency(ms),QueueSize(packets),"
+            << "IncomingPressureRatio,AggregatePressureRatio,AvgQueueDelay(ms),AvgThroughput(Mbps),AvgLoss(%),FairnessIndex\n";
+    }
+    out << "CoDel,2," << bottleneckBandwidth << "," << latency << "," << queueSize << "," << incomingPressureRatio << ",0,"
         << totalDelay << "," << totalThroughput << "," << totalLoss << ","
         << fairnessIndex << "\n";
     out.close();

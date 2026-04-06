@@ -7,7 +7,7 @@
 #include "ns3/internet-module.h"
 #include "ns3/network-module.h"
 #include "ns3/point-to-point-module.h"
-#include "ns3/hybrid-aqm-queue-disc.h"
+#include "ns3/hybrid-aqm-v2-queue-disc.h"
 #include "ns3/traffic-control-module.h"
 
 #include <fstream>
@@ -26,18 +26,67 @@ main(int argc, char* argv[])
     uint64_t bottleneckBandwidth = 10; // Mbps
     uint32_t latency = 10;             // ms
     std::string outputFile = "hybrid_topology1_results.csv";
-    uint32_t queueSize = 100; // packets
+    uint32_t qdiscMaxSizePackets = 100;    // hard queue-disc limit
+    uint32_t queueBackstopPackets = 80;    // early-drop backstop threshold
+    double simulationTime = 30.0;
+    double accessDelayMs = 2.0;
+    uint64_t incomingPressureRatio = 20;
+    // CRITICAL FIX: Device queue must be small (1-2 pkts) for AQM to see queue build-up!
+    // Large 1000 pkt buffer hides congestion from QueueDisc.
+    uint32_t deviceQueueSizePackets = 1; 
+    double targetDelayMs = 5.0;
+    double maxDelayMs = 20.0;
+    double kp = 0.5;
+    double ki = 0.1;
+    double updateIntervalMs = 3.0;
+    double observationWindowMs = 50.0;
 
     CommandLine cmd;
     cmd.AddValue("bandwidth",
                  "Bottleneck link bandwidth in Mbps",
                  bottleneckBandwidth);
     cmd.AddValue("latency", "Link latency in ms", latency);
-    cmd.AddValue("queueSize", "Queue size in packets", queueSize);
+    cmd.AddValue("queueSize",
+                 "[Deprecated alias] Queue-disc hard max size in packets",
+                 qdiscMaxSizePackets);
+    cmd.AddValue("qdiscMaxSizePackets",
+                 "Queue-disc hard max size in packets",
+                 qdiscMaxSizePackets);
+    cmd.AddValue("queueBackstopPackets",
+                 "Backstop threshold in packets for aggressive early-drop boost",
+                 queueBackstopPackets);
+    cmd.AddValue("simulationTime", "Simulation time in seconds", simulationTime);
+    cmd.AddValue("accessDelayMs", "Access link delay in ms", accessDelayMs);
+    cmd.AddValue("incomingPressureRatio",
+                 "Incoming link bandwidth ratio over bottleneck",
+                 incomingPressureRatio);
+    cmd.AddValue("deviceQueueSizePackets",
+                 "Device queue size in packets on bottleneck link",
+                 deviceQueueSizePackets);
+    cmd.AddValue("targetDelayMs", "HybridAQM target delay in ms", targetDelayMs);
+    cmd.AddValue("maxDelayMs", "HybridAQM max delay in ms", maxDelayMs);
+    cmd.AddValue("kp", "HybridAQM proportional gain", kp);
+    cmd.AddValue("ki", "HybridAQM integral gain", ki);
+    cmd.AddValue("updateIntervalMs",
+                 "HybridAQM PI update interval in ms",
+                 updateIntervalMs);
+    cmd.AddValue("observationWindowMs",
+                 "HybridAQM minimum-delay observation window in ms",
+                 observationWindowMs);
     cmd.AddValue("outputFile", "Output CSV file", outputFile);
     cmd.Parse(argc, argv);
 
-    uint64_t incomingBandwidth = bottleneckBandwidth * 20; // HIGH PRESSURE: 20x ratio
+    if (qdiscMaxSizePackets == 0)
+    {
+        std::cerr << "Error: qdiscMaxSizePackets must be > 0\n";
+        return 1;
+    }
+    if (queueBackstopPackets >= qdiscMaxSizePackets)
+    {
+        queueBackstopPackets = qdiscMaxSizePackets - 1;
+    }
+
+    uint64_t incomingBandwidth = bottleneckBandwidth * incomingPressureRatio;
 
     std::cout << "====================================================\n";
     std::cout << "HybridAQM - TOPOLOGY 1: Simple Bottleneck\n";
@@ -45,7 +94,15 @@ main(int argc, char* argv[])
     std::cout << "Incoming Link: " << incomingBandwidth << " Mbps\n";
     std::cout << "Bottleneck Link: " << bottleneckBandwidth << " Mbps\n";
     std::cout << "Latency: " << latency << " ms\n";
-    std::cout << "Queue Size: " << queueSize << " packets\n";
+    std::cout << "Access Delay: " << accessDelayMs << " ms\n";
+    std::cout << "QueueDisc MaxSize: " << qdiscMaxSizePackets << " packets\n";
+    std::cout << "Queue Backstop: " << queueBackstopPackets << " packets\n";
+    std::cout << "Simulation Time: " << simulationTime << " s\n";
+    std::cout << "TargetDelay/MaxDelay: " << targetDelayMs << "/" << maxDelayMs
+              << " ms\n";
+    std::cout << "Kp/Ki: " << kp << "/" << ki << "\n";
+    std::cout << "UpdateInterval/ObservationWindow: " << updateIntervalMs << "/"
+              << observationWindowMs << " ms\n";
     std::cout << "Algorithm: HybridAQM (CoDel target + PIE control + RED drop)\n";
     std::cout << "====================================================\n";
 
@@ -58,7 +115,8 @@ main(int argc, char* argv[])
     p2pFast.SetDeviceAttribute(
         "DataRate",
         StringValue(std::to_string(incomingBandwidth) + "Mbps"));
-    p2pFast.SetChannelAttribute("Delay", StringValue("2ms"));
+    p2pFast.SetChannelAttribute("Delay",
+                                StringValue(std::to_string(accessDelayMs) + "ms"));
 
     // Bottleneck link (where queue discipline lives)
     PointToPointHelper p2pBottleneck;
@@ -69,7 +127,7 @@ main(int argc, char* argv[])
                                       StringValue(std::to_string(latency) + "ms"));
     p2pBottleneck.SetQueue("ns3::DropTailQueue",
                            "MaxSize",
-                           StringValue("1000p"));
+                           StringValue(std::to_string(deviceQueueSizePackets) + "p"));
 
     NetDeviceContainer devices1 = p2pFast.Install(nodes.Get(0), nodes.Get(1));
     NetDeviceContainer devices2 =
@@ -80,17 +138,24 @@ main(int argc, char* argv[])
 
     // Install HybridAQM on router's bottleneck outgoing interface
     TrafficControlHelper tch;
-    tch.SetRootQueueDisc("ns3::HybridAqmQueueDisc",
+    tch.SetRootQueueDisc("ns3::HybridAqmV2QueueDisc",
                          "MaxSize",
-                         StringValue(std::to_string(queueSize) + "p"),
+                         QueueSizeValue(
+                             QueueSize(std::to_string(qdiscMaxSizePackets) + "p")),
+                         "QueueBackstop",
+                         UintegerValue(queueBackstopPackets),
                          "TargetDelay",
-                         StringValue("5ms"),
+                         StringValue(std::to_string(targetDelayMs) + "ms"),
                          "MaxDelay",
-                         StringValue("20ms"),
+                         StringValue(std::to_string(maxDelayMs) + "ms"),
                          "Kp",
-                         DoubleValue(0.5),
+                         DoubleValue(kp),
                          "Ki",
-                         DoubleValue(0.1));
+                         DoubleValue(ki),
+                         "UpdateInterval",
+                         StringValue(std::to_string(updateIntervalMs) + "ms"),
+                         "ObservationWindow",
+                         StringValue(std::to_string(observationWindowMs) + "ms"));
     tch.Install(NetDeviceContainer(devices2.Get(0)));
 
     Ipv4AddressHelper address;
@@ -111,20 +176,20 @@ main(int argc, char* argv[])
     sender.SetAttribute("MaxBytes", UintegerValue(0));
     ApplicationContainer senderApp = sender.Install(nodes.Get(0));
     senderApp.Start(Seconds(0));
-    senderApp.Stop(Seconds(30));
+    senderApp.Stop(Seconds(simulationTime));
 
     // Packet sink receiver
     PacketSinkHelper receiver("ns3::TcpSocketFactory",
                               InetSocketAddress(Ipv4Address::GetAny(), port));
     ApplicationContainer receiverApp = receiver.Install(nodes.Get(2));
     receiverApp.Start(Seconds(0));
-    receiverApp.Stop(Seconds(30));
+    receiverApp.Stop(Seconds(simulationTime));
 
     FlowMonitorHelper flowmon;
     Ptr<FlowMonitor> monitor = flowmon.InstallAll();
 
-    Simulator::Stop(Seconds(30));
-    std::cout << "Running simulation for 30 seconds...\n";
+    Simulator::Stop(Seconds(simulationTime));
+    std::cout << "Running simulation for " << simulationTime << " seconds...\n";
     Simulator::Run();
 
     // -----------------------------------------------------------------------
@@ -140,6 +205,13 @@ main(int argc, char* argv[])
 
     for (auto& flow : stats)
     {
+        Ipv4FlowClassifier::FiveTuple t = classifier->FindFlow(flow.first);
+        if (t.destinationPort != port)
+        {
+             // Skip ACK flows
+             continue;
+        }
+
         if (flow.second.rxPackets > 0)
         {
             totalDelay += flow.second.delaySum.GetMilliSeconds() /
@@ -171,8 +243,8 @@ main(int argc, char* argv[])
         totalLoss /= numFlows;
     }
 
-    // Subtract base propagation delay: fast(2ms) + bottleneck(latency ms)
-    double basePropDelay = 2.0 + (double)latency;
+    // Subtract base propagation delay: fast(accessDelayMs) + bottleneck(latency ms)
+    double basePropDelay = accessDelayMs + (double)latency;
     totalDelay = (totalDelay > basePropDelay) ? (totalDelay - basePropDelay) : 0.0;
 
     std::cout << "\n====================================================\n";
@@ -189,11 +261,12 @@ main(int argc, char* argv[])
     if (!fileExists)
     {
         out << "Algorithm,Topology,Bandwidth(Mbps),Latency(ms),"
-               "QueueSize(packets),AvgQueueDelay(ms),AvgThroughput(Mbps),"
+               "QueueSize(packets),IncomingPressureRatio,AggregatePressureRatio,AvgQueueDelay(ms),AvgThroughput(Mbps),"
                "AvgLoss(%),FairnessIndex\n";
     }
     out << "HybridAQM,1," << bottleneckBandwidth << "," << latency << ","
-        << queueSize << "," << totalDelay << "," << totalThroughput << ","
+        << qdiscMaxSizePackets << "," << incomingPressureRatio << ",0,"
+        << totalDelay << "," << totalThroughput << ","
         << totalLoss << ",1\n";
     out.close();
 

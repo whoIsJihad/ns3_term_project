@@ -1,5 +1,38 @@
 # The Network Simulator, Version 3
 
+## AQM Project Quick Start (This Workspace)
+
+This repository includes custom AQM experiment code on top of ns-3.
+If you want to run the project work done here (not only upstream ns-3 examples), use:
+
+- Main project guide: `README_AQM_PROJECT.md`
+- Unified runner: `scratch/run_hybrid_sweep.py`
+- Simulation sources: `scratch/*_topology*.cc`
+
+Run from project root:
+
+```shell
+python3 scratch/run_hybrid_sweep.py --profiles balanced --output-dir experiment_results/my_run
+```
+
+What this produces in your output folder:
+
+- `all_results.csv` (master combined CSV)
+- `raw/` (raw per-run CSV files)
+- `graphs/` (auto-generated plots)
+- `algorithm_review.md` (short structured review)
+
+Optional useful flags:
+
+- `--interactive` prompt-based configuration
+- `--clean-output` clear output folder before run
+- `--skip-build` skip build step if already built
+- `--dry-run` print commands without executing
+- `--incoming-pressure-ratio-t1` incoming ratio for topology 1
+- `--incoming-pressure-ratio-t2` incoming ratio for topology 2
+- `--incoming-pressure-ratio-t3` incoming ratio for topology 3
+- `--aggregate-pressure-ratio-t3` aggregate ratio for topology 3
+
 [![codecov](https://codecov.io/gh/nsnam/ns-3-dev-git/branch/master/graph/badge.svg)](https://codecov.io/gh/nsnam/ns-3-dev-git/branch/master/)
 [![Gitlab CI](https://gitlab.com/nsnam/ns-3-dev/badges/master/pipeline.svg)](https://gitlab.com/nsnam/ns-3-dev/-/pipelines)
 [![Github CI](https://github.com/nsnam/ns-3-dev-git/actions/workflows/per_commit.yml/badge.svg)](https://github.com/nsnam/ns-3-dev-git/actions)

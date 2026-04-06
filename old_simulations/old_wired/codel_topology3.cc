@@ -1,6 +1,6 @@
 /* -*- Mode:C++; c-file-style:"gnu"; indent-tabs-mode:nil; -*- */
 /*
- * PIE (Proportional Integral Enhanced) Queue Management Simulator - Topology 3: Multi-Source
+ * CoDel (Controlled Delay) Queue Management Simulator - Topology 3: Multi-Source Aggregation
  */
 
 #include "ns3/core-module.h"
@@ -15,33 +15,47 @@
 
 using namespace ns3;
 
-NS_LOG_COMPONENT_DEFINE("PIETopology3");
+NS_LOG_COMPONENT_DEFINE("CoDelTopology3");
 
 // Topology 3: Three competing flows
 // Source1 ─┐
-// Source2 ─┼--[AggRouter]--[CoreRouter PIE]-- Destination
+// Source2 ─┼--[AggRouter]--[CoreRouter CoDel]-- Destination
 // Source3 ─┘
 
 int main(int argc, char* argv[])
 {
     uint64_t bottleneckBandwidth = 10;
     uint32_t latency = 10;
-    std::string outputFile = "pie_topology3_results.csv";
+    std::string outputFile = "codel_topology3_results.csv";
     uint32_t queueSize = 100;
+    double simulationTime = 30.0;
+    uint64_t incomingPressureRatio = 30;
+    uint64_t aggregatePressureRatio = 5;
+    double accessDelayMs = 2.0;
+    double mediumDelayMs = 5.0;
+    double flow2StartTime = 0.0;
+    double flow3StartTime = 0.0;
     
     CommandLine cmd;
     cmd.AddValue("bandwidth", "Bottleneck link bandwidth in Mbps", bottleneckBandwidth);
     cmd.AddValue("latency", "Link latency in ms", latency);
     cmd.AddValue("queueSize", "Queue size in packets", queueSize);
+    cmd.AddValue("simulationTime", "Simulation time in seconds", simulationTime);
+    cmd.AddValue("incomingPressureRatio", "Incoming access-link bandwidth ratio over bottleneck", incomingPressureRatio);
+    cmd.AddValue("aggregatePressureRatio", "Aggregate-link bandwidth ratio over bottleneck", aggregatePressureRatio);
+    cmd.AddValue("accessDelayMs", "Access link delay in ms", accessDelayMs);
+    cmd.AddValue("mediumDelayMs", "Aggregate link delay in ms", mediumDelayMs);
+    cmd.AddValue("flow2StartTime", "Flow 2 application start time in seconds", flow2StartTime);
+    cmd.AddValue("flow3StartTime", "Flow 3 application start time in seconds", flow3StartTime);
     cmd.AddValue("outputFile", "Output CSV file", outputFile);
     cmd.Parse(argc, argv);
     
-    uint64_t incomingBandwidth = bottleneckBandwidth * 30; // HIGH PRESSURE: 30x ratio
-    uint64_t aggregateBandwidth = bottleneckBandwidth * 5;
+    uint64_t incomingBandwidth = bottleneckBandwidth * incomingPressureRatio;
+    uint64_t aggregateBandwidth = bottleneckBandwidth * aggregatePressureRatio;
     
     std::cout << "====================================================\n";
-    std::cout << "PIE - TOPOLOGY 3: Multi-Source Aggregation\n";
-    std::cout << "Algorithm: PIE (Proportional Integral Enhanced)\n";
+    std::cout << "CoDel - TOPOLOGY 3: Multi-Source Aggregation\n";
+    std::cout << "Algorithm: CoDel (Controlled Delay)\n";
     std::cout << "====================================================\n";
     
     NodeContainer nodes;
@@ -49,9 +63,11 @@ int main(int argc, char* argv[])
     
     PointToPointHelper p2pFast, p2pMedium, p2pBottleneck;
     p2pFast.SetDeviceAttribute("DataRate", StringValue(std::to_string(incomingBandwidth) + "Mbps"));
-    p2pFast.SetChannelAttribute("Delay", StringValue("2ms"));
+    p2pFast.SetChannelAttribute("Delay", StringValue(std::to_string(accessDelayMs) + "ms"));
+    
     p2pMedium.SetDeviceAttribute("DataRate", StringValue(std::to_string(aggregateBandwidth) + "Mbps"));
-    p2pMedium.SetChannelAttribute("Delay", StringValue("5ms"));
+    p2pMedium.SetChannelAttribute("Delay", StringValue(std::to_string(mediumDelayMs) + "ms"));
+    
     p2pBottleneck.SetDeviceAttribute("DataRate", StringValue(std::to_string(bottleneckBandwidth) + "Mbps"));
     p2pBottleneck.SetChannelAttribute("Delay", StringValue(std::to_string(latency) + "ms"));
     p2pBottleneck.SetQueue("ns3::DropTailQueue", "MaxSize", StringValue("1p"));
@@ -73,52 +89,68 @@ int main(int argc, char* argv[])
     stack.Install(nodes);
     
     TrafficControlHelper tch;
-    tch.SetRootQueueDisc("ns3::PieQueueDisc",
+    tch.SetRootQueueDisc("ns3::CoDelQueueDisc",
                         "MaxSize", StringValue(std::to_string(queueSize) + "p"),
-                        "QueueDelayReference", StringValue("20ms"));
+                        "Target", StringValue("5ms"),
+                        "Interval", StringValue("100ms"));
     
     // Install ONLY on core router's bottleneck outgoing interface
     tch.Install(NetDeviceContainer(devices5.Get(0)));
     
     Ipv4AddressHelper address;
     address.SetBase("10.1.1.0", "255.255.255.0");
-    address.Assign(devices1);
+    Ipv4InterfaceContainer interfaces1 = address.Assign(devices1);
     address.SetBase("10.1.2.0", "255.255.255.0");
-    address.Assign(devices2);
+    Ipv4InterfaceContainer interfaces2 = address.Assign(devices2);
     address.SetBase("10.1.3.0", "255.255.255.0");
-    address.Assign(devices3);
+    Ipv4InterfaceContainer interfaces3 = address.Assign(devices3);
     address.SetBase("10.1.4.0", "255.255.255.0");
-    address.Assign(devices4);
+    Ipv4InterfaceContainer interfaces4 = address.Assign(devices4);
     address.SetBase("10.1.5.0", "255.255.255.0");
     Ipv4InterfaceContainer interfaces5 = address.Assign(devices5);
     
     Ipv4GlobalRoutingHelper::PopulateRoutingTables();
     
+    uint16_t port1 = 9, port2 = 10, port3 = 11;
     Ipv4Address destAddress = interfaces5.GetAddress(1, 0);
     
-    BulkSendHelper sender1("ns3::TcpSocketFactory", InetSocketAddress(destAddress, 9));
+    BulkSendHelper sender1("ns3::TcpSocketFactory", InetSocketAddress(destAddress, port1));
     sender1.SetAttribute("MaxBytes", UintegerValue(0));
-    sender1.Install(nodes.Get(0));
+    ApplicationContainer senderApp1 = sender1.Install(nodes.Get(0));
+    senderApp1.Start(Seconds(0));
+    senderApp1.Stop(Seconds(simulationTime));
     
-    BulkSendHelper sender2("ns3::TcpSocketFactory", InetSocketAddress(destAddress, 10));
+    BulkSendHelper sender2("ns3::TcpSocketFactory", InetSocketAddress(destAddress, port2));
     sender2.SetAttribute("MaxBytes", UintegerValue(0));
-    sender2.Install(nodes.Get(1));
+    ApplicationContainer senderApp2 = sender2.Install(nodes.Get(1));
+    senderApp2.Start(Seconds(flow2StartTime));
+    senderApp2.Stop(Seconds(simulationTime));
     
-    BulkSendHelper sender3("ns3::TcpSocketFactory", InetSocketAddress(destAddress, 11));
+    BulkSendHelper sender3("ns3::TcpSocketFactory", InetSocketAddress(destAddress, port3));
     sender3.SetAttribute("MaxBytes", UintegerValue(0));
-    sender3.Install(nodes.Get(2));
+    ApplicationContainer senderApp3 = sender3.Install(nodes.Get(2));
+    senderApp3.Start(Seconds(flow3StartTime));
+    senderApp3.Stop(Seconds(simulationTime));
     
-    PacketSinkHelper receiver("ns3::TcpSocketFactory", InetSocketAddress(Ipv4Address::GetAny(), 9));
-    receiver.Install(nodes.Get(5));
-    PacketSinkHelper receiver2("ns3::TcpSocketFactory", InetSocketAddress(Ipv4Address::GetAny(), 10));
-    receiver2.Install(nodes.Get(5));
-    PacketSinkHelper receiver3("ns3::TcpSocketFactory", InetSocketAddress(Ipv4Address::GetAny(), 11));
-    receiver3.Install(nodes.Get(5));
+    PacketSinkHelper receiver1("ns3::TcpSocketFactory", InetSocketAddress(Ipv4Address::GetAny(), port1));
+    ApplicationContainer receiverApp1 = receiver1.Install(nodes.Get(5));
+    receiverApp1.Start(Seconds(0));
+    receiverApp1.Stop(Seconds(simulationTime));
+    
+    PacketSinkHelper receiver2("ns3::TcpSocketFactory", InetSocketAddress(Ipv4Address::GetAny(), port2));
+    ApplicationContainer receiverApp2 = receiver2.Install(nodes.Get(5));
+    receiverApp2.Start(Seconds(0));
+    receiverApp2.Stop(Seconds(simulationTime));
+    
+    PacketSinkHelper receiver3("ns3::TcpSocketFactory", InetSocketAddress(Ipv4Address::GetAny(), port3));
+    ApplicationContainer receiverApp3 = receiver3.Install(nodes.Get(5));
+    receiverApp3.Start(Seconds(0));
+    receiverApp3.Stop(Seconds(simulationTime));
     
     FlowMonitorHelper flowmon;
     Ptr<FlowMonitor> monitor = flowmon.InstallAll();
     
-    Simulator::Stop(Seconds(30));
+    Simulator::Stop(Seconds(simulationTime));
     Simulator::Run();
     
     monitor->CheckForLostPackets();
@@ -157,8 +189,8 @@ int main(int argc, char* argv[])
         totalLoss /= numFlows;
     }
     // Subtract base propagation delay to isolate queueing delay
-    // fast links (2ms) + medium link (5ms) + bottleneck link (latency ms)
-    double basePropDelay = 7.0 + (double)latency;
+    // fast links + medium link + bottleneck link latency
+    double basePropDelay = accessDelayMs + mediumDelayMs + (double)latency;
     totalDelay = (totalDelay > basePropDelay) ? (totalDelay - basePropDelay) : 0.0;
     
     double fairnessIndex = 0;
@@ -170,10 +202,18 @@ int main(int argc, char* argv[])
             fairnessIndex = (sumThroughput * sumThroughput) / (numFlows * sumSquared);
     }
     
+    std::ifstream existingFile(outputFile);
+    bool writeHeader = !existingFile.good() ||
+                       existingFile.peek() == std::ifstream::traits_type::eof();
+    existingFile.close();
+
     std::ofstream out(outputFile, std::ios::app);
-    out << "Algorithm,Topology,Bandwidth(Mbps),Latency(ms),QueueSize(packets),"
-        << "AvgQueueDelay(ms),AvgThroughput(Mbps),AvgLoss(%),FairnessIndex\n";
-    out << "PIE,3," << bottleneckBandwidth << "," << latency << "," << queueSize << ","
+    if (writeHeader)
+    {
+        out << "Algorithm,Topology,Bandwidth(Mbps),Latency(ms),QueueSize(packets),"
+            << "IncomingPressureRatio,AggregatePressureRatio,AvgQueueDelay(ms),AvgThroughput(Mbps),AvgLoss(%),FairnessIndex\n";
+    }
+    out << "CoDel,3," << bottleneckBandwidth << "," << latency << "," << queueSize << "," << incomingPressureRatio << "," << aggregatePressureRatio << ","
         << totalDelay << "," << totalThroughput << "," << totalLoss << ","
         << fairnessIndex << "\n";
     out.close();

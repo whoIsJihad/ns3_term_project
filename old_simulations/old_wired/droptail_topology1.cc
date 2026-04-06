@@ -1,10 +1,5 @@
 /* -*- Mode:C++; c-file-style:"gnu"; indent-tabs-mode:nil; -*- */
-/*
- * RED (Random Early Detection) Queue Management Simulator - Topology 3: Multi-Source Aggregation
- * Source1 → AggRouter → CoreRouter with RED → Destination
- * Source2 → AggRouter → CoreRouter with RED → Destination
- * Source3 → AggRouter → CoreRouter with RED → Destination
- */
+/* T1: 1 TCP Flow | DropTail | Input: bw, latency, queueSize | Rate: unlimited bulk TCP */
 
 #include "ns3/core-module.h"
 #include "ns3/network-module.h"
@@ -18,20 +13,10 @@
 
 using namespace ns3;
 
-NS_LOG_COMPONENT_DEFINE("REDTopology3");
+NS_LOG_COMPONENT_DEFINE("DropTailTopology1");
 
-// Topology 3: Three competing flows
-// Source1 ─┐
-// Source2 ─┼--[AggRouter]--[CoreRouter RED]-- Destination
-// Source3 ─┘
-// Why This Topology:
-//   - PRINCIPLE: Tests RED's stability and fairness under high multiplexing
-//   - Three sources stress-test the queue management
-//   - RED should maintain stable performance under high load
-//   - Fairness should be high (close to 1.0)
-//   - Delay should remain controlled despite 3 competing flows
-//
-// ============================================================================
+// Topology 1: Single flow
+// Source --[Router AQM]-- Destination
 
 int main(int argc, char* argv[])
 {
@@ -39,83 +24,87 @@ int main(int argc, char* argv[])
     // SECTION 1: CONFIGURATION VARIABLES
     // ========================================================================
     
-    uint64_t bottleneckBandwidth = 10;
+    uint64_t bottleneckBandwidth = 10;  // Bottleneck link bandwidth (the parameter)
     uint32_t latency = 10;
-    std::string outputFile = "red_topology3_results.csv";
+    std::string outputFile = "droptail_topology1_results.csv";
     uint32_t queueSize = 100;
+    double simulationTime = 30.0;
+    uint64_t incomingPressureRatio = 20;
+    double accessDelayMs = 2.0;
     
     // ========================================================================
     // SECTION 2: PARSE COMMAND LINE ARGUMENTS
     // ========================================================================
     
     CommandLine cmd;
-    cmd.AddValue("bandwidth", "Bottleneck link bandwidth in Mbps (aggregate = 5x, incoming = 10x)", bottleneckBandwidth);
+    cmd.AddValue("bandwidth", "Bottleneck link bandwidth in Mbps", bottleneckBandwidth);
     cmd.AddValue("latency", "Link latency in ms", latency);
     cmd.AddValue("queueSize", "Queue size in packets", queueSize);
+    cmd.AddValue("simulationTime", "Simulation time in seconds", simulationTime);
+    cmd.AddValue("incomingPressureRatio", "Incoming link bandwidth ratio over bottleneck", incomingPressureRatio);
+    cmd.AddValue("accessDelayMs", "Access link delay in ms", accessDelayMs);
     cmd.AddValue("outputFile", "Output CSV file", outputFile);
     cmd.Parse(argc, argv);
     
     // Calculate link bandwidths based on bottleneck
-    uint64_t incomingBandwidth = bottleneckBandwidth * 30; // HIGH PRESSURE: 30x ratio
-    uint64_t aggregateBandwidth = bottleneckBandwidth * 5;
+    uint64_t incomingBandwidth = bottleneckBandwidth * incomingPressureRatio;
     
     // ========================================================================
     // SECTION 3: PRINT SIMULATION INFO
     // ========================================================================
     
     std::cout << "====================================================\n";
-    std::cout << "RED - TOPOLOGY 3: Multi-Source Aggregation\n";
-    std::cout << "Source1 ─┐\n";
-    std::cout << "Source2 ─┼→ [AggRouter] → [CoreRouter with RED] → Destination\n";
-    std::cout << "Source3 ─┘\n";
-    std::cout << "Incoming Links: " << incomingBandwidth << " Mbps (fast)\n";
-    std::cout << "Aggregate Link: " << aggregateBandwidth << " Mbps (medium)\n";
+    std::cout << "DropTail - TOPOLOGY 1: Simple Bottleneck\n";
+    std::cout << "Source → [Router with AQM] → Destination\n";
+    std::cout << "Incoming Link: " << incomingBandwidth << " Mbps (fast)\n";
     std::cout << "Bottleneck Link: " << bottleneckBandwidth << " Mbps (slow)\n";
     std::cout << "Latency: " << latency << " ms\n";
     std::cout << "Queue Size: " << queueSize << " packets\n";
-    std::cout << "Algorithm: RED (Random Early Detection)\n";
     std::cout << "====================================================\n";
     
     // ========================================================================
-    // SECTION 4: CREATE NETWORK TOPOLOGY
+    // SECTION 4: CREATE NETWORK TOPOLOGY - Simple 3-node bottleneck
     // ========================================================================
     
+    // Topology: [Source] --fast link-- [Router] --bottleneck link-- [Destination]
+    // Node 0 = Source
+    // Node 1 = Router (where AQM queue is)
+    // Node 2 = Destination
+    
     NodeContainer nodes;
-    nodes.Create(6);
+    nodes.Create(3);
     
     // ========================================================================
     // SECTION 5: CONFIGURE POINT-TO-POINT LINKS
     // ========================================================================
     
+    // --- FAST LINK (Source to Router) ---
+    // Uses incomingPressureRatio"x the bottleneck bandwidth for congestion creation
     PointToPointHelper p2pFast;
     p2pFast.SetDeviceAttribute("DataRate", StringValue(std::to_string(incomingBandwidth) + "Mbps"));
-    p2pFast.SetChannelAttribute("Delay", StringValue("2ms"));
+    p2pFast.SetChannelAttribute("Delay", StringValue(std::to_string(accessDelayMs) + "ms"));
     
-    PointToPointHelper p2pMedium;
-    p2pMedium.SetDeviceAttribute("DataRate", StringValue(std::to_string(aggregateBandwidth) + "Mbps"));
-    p2pMedium.SetChannelAttribute("Delay", StringValue("5ms"));
-    
+    // --- BOTTLENECK LINK (Router to Destination) ---
+    // This is the main parameter - congestion happens here
     PointToPointHelper p2pBottleneck;
     p2pBottleneck.SetDeviceAttribute("DataRate", StringValue(std::to_string(bottleneckBandwidth) + "Mbps"));
     p2pBottleneck.SetChannelAttribute("Delay", StringValue(std::to_string(latency) + "ms"));
     p2pBottleneck.SetQueue("ns3::DropTailQueue", "MaxSize", StringValue("1p"));
     
     // ========================================================================
-    // SECTION 6: INSTALL LINKS BETWEEN NODES
+    // SECTION 6: INSTALL LINKS BETWEEN NODES - Topology 1 layout
     // ========================================================================
     
-    NetDeviceContainer devices1 = p2pFast.Install(nodes.Get(0), nodes.Get(3));
-    NetDeviceContainer devices2 = p2pFast.Install(nodes.Get(1), nodes.Get(3));
-    NetDeviceContainer devices3 = p2pFast.Install(nodes.Get(2), nodes.Get(3));
-    NetDeviceContainer devices4 = p2pMedium.Install(nodes.Get(3), nodes.Get(4));
-    NetDeviceContainer devices5 = p2pBottleneck.Install(nodes.Get(4), nodes.Get(5));
+    // Link 1: Source (node 0) to Router (node 1) - FAST
+    NetDeviceContainer devices1 = p2pFast.Install(nodes.Get(0), nodes.Get(1));
     
+    // Link 2: Router (node 1) to Destination (node 2) - BOTTLENECK where queue fills
+    NetDeviceContainer devices2 = p2pBottleneck.Install(nodes.Get(1), nodes.Get(2));
+    
+    // Combine all devices
     NetDeviceContainer allDevices;
     allDevices.Add(devices1);
     allDevices.Add(devices2);
-    allDevices.Add(devices3);
-    allDevices.Add(devices4);
-    allDevices.Add(devices5);
     
     // ========================================================================
     // SECTION 7: INSTALL INTERNET STACK
@@ -125,19 +114,14 @@ int main(int argc, char* argv[])
     stack.Install(nodes);
     
     // ========================================================================
-    // SECTION 8: SET UP QUEUE DISCIPLINE - RED
+    // SECTION 8: SET UP QUEUE DISCIPLINE - DropTail (PfifoFastQueueDisc)
     // ========================================================================
     
     TrafficControlHelper tch;
-    tch.SetRootQueueDisc("ns3::RedQueueDisc",
-                        "MinTh", DoubleValue(queueSize * 0.25),
-                        "MaxTh", DoubleValue(queueSize * 0.75),
-                        "MaxSize", StringValue(std::to_string(queueSize) + "p"),
-                        "LinkBandwidth", StringValue(std::to_string(bottleneckBandwidth) + "Mbps"),
-                        "LinkDelay", StringValue(std::to_string(latency) + "ms"));
-    
-    // Install ONLY on core router's bottleneck outgoing interface
-    tch.Install(NetDeviceContainer(devices5.Get(0)));
+    tch.SetRootQueueDisc("ns3::PfifoFastQueueDisc",
+                        "MaxSize", StringValue(std::to_string(queueSize) + "p"));
+    // Install ONLY on router's bottleneck outgoing interface (where congestion forms)
+    tch.Install(NetDeviceContainer(devices2.Get(0)));
     
     // ========================================================================
     // SECTION 9: ASSIGN IP ADDRESSES
@@ -145,20 +129,13 @@ int main(int argc, char* argv[])
     
     Ipv4AddressHelper address;
     
+    // First link: 10.1.1.0/24
     address.SetBase("10.1.1.0", "255.255.255.0");
     Ipv4InterfaceContainer interfaces1 = address.Assign(devices1);
     
+    // Second link: 10.1.2.0/24
     address.SetBase("10.1.2.0", "255.255.255.0");
     Ipv4InterfaceContainer interfaces2 = address.Assign(devices2);
-    
-    address.SetBase("10.1.3.0", "255.255.255.0");
-    Ipv4InterfaceContainer interfaces3 = address.Assign(devices3);
-    
-    address.SetBase("10.1.4.0", "255.255.255.0");
-    Ipv4InterfaceContainer interfaces4 = address.Assign(devices4);
-    
-    address.SetBase("10.1.5.0", "255.255.255.0");
-    Ipv4InterfaceContainer interfaces5 = address.Assign(devices5);
     
     // ========================================================================
     // SECTION 10: POPULATE ROUTING TABLES
@@ -167,56 +144,30 @@ int main(int argc, char* argv[])
     Ipv4GlobalRoutingHelper::PopulateRoutingTables();
     
     // ========================================================================
-    // SECTION 11: CREATE APPLICATIONS
+    // SECTION 11: CREATE APPLICATIONS - Single flow (Source → Destination)
     // ========================================================================
     
-    uint16_t port1 = 9;
-    uint16_t port2 = 10;
-    uint16_t port3 = 11;
+    uint16_t port = 9;
     
-    Ipv4Address destAddress = interfaces5.GetAddress(1, 0);
+    // Get destination IP address
+    Ipv4Address destAddress = interfaces2.GetAddress(1, 0);
     
-    BulkSendHelper sender1("ns3::TcpSocketFactory",
-                           InetSocketAddress(destAddress, port1));
-    sender1.SetAttribute("MaxBytes", UintegerValue(0));
+    // --- CREATE SENDER (on node 0 = Source) ---
+    BulkSendHelper sender("ns3::TcpSocketFactory",
+                          InetSocketAddress(destAddress, port));
+    sender.SetAttribute("MaxBytes", UintegerValue(0));
     
-    ApplicationContainer senderApp1 = sender1.Install(nodes.Get(0));
-    senderApp1.Start(Seconds(0));
-    senderApp1.Stop(Seconds(30));
+    ApplicationContainer senderApp = sender.Install(nodes.Get(0));
+    senderApp.Start(Seconds(0));
+    senderApp.Stop(Seconds(simulationTime));
     
-    BulkSendHelper sender2("ns3::TcpSocketFactory",
-                           InetSocketAddress(destAddress, port2));
-    sender2.SetAttribute("MaxBytes", UintegerValue(0));
+    // --- CREATE RECEIVER (on node 2 = Destination) ---
+    PacketSinkHelper receiver("ns3::TcpSocketFactory",
+                              InetSocketAddress(Ipv4Address::GetAny(), port));
     
-    ApplicationContainer senderApp2 = sender2.Install(nodes.Get(1));
-    senderApp2.Start(Seconds(0));
-    senderApp2.Stop(Seconds(30));
-    
-    BulkSendHelper sender3("ns3::TcpSocketFactory",
-                           InetSocketAddress(destAddress, port3));
-    sender3.SetAttribute("MaxBytes", UintegerValue(0));
-    
-    ApplicationContainer senderApp3 = sender3.Install(nodes.Get(2));
-    senderApp3.Start(Seconds(0));
-    senderApp3.Stop(Seconds(30));
-    
-    PacketSinkHelper receiver1("ns3::TcpSocketFactory",
-                               InetSocketAddress(Ipv4Address::GetAny(), port1));
-    ApplicationContainer receiverApp1 = receiver1.Install(nodes.Get(5));
-    receiverApp1.Start(Seconds(0));
-    receiverApp1.Stop(Seconds(30));
-    
-    PacketSinkHelper receiver2("ns3::TcpSocketFactory",
-                               InetSocketAddress(Ipv4Address::GetAny(), port2));
-    ApplicationContainer receiverApp2 = receiver2.Install(nodes.Get(5));
-    receiverApp2.Start(Seconds(0));
-    receiverApp2.Stop(Seconds(30));
-    
-    PacketSinkHelper receiver3("ns3::TcpSocketFactory",
-                               InetSocketAddress(Ipv4Address::GetAny(), port3));
-    ApplicationContainer receiverApp3 = receiver3.Install(nodes.Get(5));
-    receiverApp3.Start(Seconds(0));
-    receiverApp3.Stop(Seconds(30));
+    ApplicationContainer receiverApp = receiver.Install(nodes.Get(2));
+    receiverApp.Start(Seconds(0));
+    receiverApp.Stop(Seconds(simulationTime));
     
     // ========================================================================
     // SECTION 12: INSTALL FLOW MONITOR
@@ -229,11 +180,10 @@ int main(int argc, char* argv[])
     // SECTION 13: RUN SIMULATION
     // ========================================================================
     
-    Simulator::Stop(Seconds(30));
-    std::cout << "Running simulation for 30 seconds...\n";
-    std::cout << "Algorithm: RED (Random Early Detection)\n";
-    std::cout << "Topology: 3 (Multi-Source Aggregation)\n";
-    std::cout << "Testing stability under 3 competing flows...\n";
+    Simulator::Stop(Seconds(simulationTime));
+    std::cout << "Running simulation for " <<simulationTime<<" seconds...\n";
+    std::cout << "Algorithm: DropTail (FIFO)\n";
+    std::cout << "Topology: 1 (Simple Bottleneck)\n";
     Simulator::Run();
     
     // ========================================================================
@@ -254,8 +204,6 @@ int main(int argc, char* argv[])
     double totalLoss = 0;
     int numFlows = 0;
     
-    double flow1Throughput = 0, flow2Throughput = 0, flow3Throughput = 0;
-    
     for (auto& flow : stats)
     {
         if (flow.second.rxPackets > 0)
@@ -266,15 +214,9 @@ int main(int argc, char* argv[])
         
         double flowTime = flow.second.timeLastRxPacket.GetSeconds() -
                          flow.second.timeFirstTxPacket.GetSeconds();
-        double flowThroughput = 0;
         if (flowTime > 0)
         {
-            flowThroughput = (flow.second.rxBytes * 8.0) / flowTime / 1e6;
-            totalThroughput += flowThroughput;
-            
-            if (numFlows == 0) flow1Throughput = flowThroughput;
-            else if (numFlows == 1) flow2Throughput = flowThroughput;
-            else if (numFlows == 2) flow3Throughput = flowThroughput;
+            totalThroughput += (flow.second.rxBytes * 8.0) / flowTime / 1e6;
         }
         
         if (flow.second.txPackets > 0)
@@ -287,7 +229,7 @@ int main(int argc, char* argv[])
     }
     
     // ========================================================================
-    // SECTION 16: CALCULATE AVERAGES AND FAIRNESS
+    // SECTION 16: CALCULATE AVERAGES
     // ========================================================================
     
     if (numFlows > 0)
@@ -297,49 +239,39 @@ int main(int argc, char* argv[])
         totalLoss /= numFlows;
     }
     // Subtract base propagation delay to isolate queueing delay
-    // fast links (2ms) + medium link (5ms) + bottleneck link (latency ms)
-    double basePropDelay = 7.0 + (double)latency;
+    // fast link (accessDelayMs) + bottleneck link (latency ms)
+    double basePropDelay = accessDelayMs + (double)latency;
     totalDelay = (totalDelay > basePropDelay) ? (totalDelay - basePropDelay) : 0.0;
-    
-    double fairnessIndex = 0;
-    if (numFlows >= 3)
-    {
-        double sumThroughput = flow1Throughput + flow2Throughput + flow3Throughput;
-        double sumSquared = (flow1Throughput * flow1Throughput) +
-                           (flow2Throughput * flow2Throughput) +
-                           (flow3Throughput * flow3Throughput);
-        if (sumSquared > 0)
-        {
-            fairnessIndex = (sumThroughput * sumThroughput) / (numFlows * sumSquared);
-        }
-    }
     
     // ========================================================================
     // SECTION 17: PRINT RESULTS
     // ========================================================================
     
     std::cout << "\n====================================================\n";
-    std::cout << "RESULTS - Topology 3 (RED):\n";
+    std::cout << "RESULTS - Topology 1:\n";
     std::cout << "  Average Delay: " << totalDelay << " ms\n";
     std::cout << "  Average Throughput: " << totalThroughput << " Mbps\n";
     std::cout << "  Average Packet Loss: " << totalLoss << "%\n";
     std::cout << "  Number of Flows: " << numFlows << "\n";
-    std::cout << "  Flow 1 Throughput: " << flow1Throughput << " Mbps\n";
-    std::cout << "  Flow 2 Throughput: " << flow2Throughput << " Mbps\n";
-    std::cout << "  Flow 3 Throughput: " << flow3Throughput << " Mbps\n";
-    std::cout << "  Jain's Fairness Index: " << fairnessIndex << "\n";
     std::cout << "====================================================\n";
     
     // ========================================================================
     // SECTION 18: WRITE RESULTS TO CSV FILE
     // ========================================================================
     
+    std::ifstream existingFile(outputFile);
+    bool writeHeader = !existingFile.good() ||
+                       existingFile.peek() == std::ifstream::traits_type::eof();
+    existingFile.close();
+
     std::ofstream out(outputFile, std::ios::app);
-    out << "Algorithm,Topology,Bandwidth(Mbps),Latency(ms),QueueSize(packets),"
-        << "AvgQueueDelay(ms),AvgThroughput(Mbps),AvgLoss(%),FairnessIndex\n";
-    out << "RED,3," << bottleneckBandwidth << "," << latency << "," << queueSize << ","
-        << totalDelay << "," << totalThroughput << "," << totalLoss << ","
-        << fairnessIndex << "\n";
+    if (writeHeader)
+    {
+        out << "Algorithm,Topology,Bandwidth(Mbps),Latency(ms),QueueSize(packets),"
+            << "IncomingPressureRatio,AggregatePressureRatio,AvgQueueDelay(ms),AvgThroughput(Mbps),AvgLoss(%),FairnessIndex\n";
+    }
+    out << "DropTail,1," << bottleneckBandwidth << "," << latency << "," << queueSize << "," << incomingPressureRatio << ",0,"
+        << totalDelay << "," << totalThroughput << "," << totalLoss << ",1\n";
     out.close();
     
     std::cout << "Results written to: " << outputFile << "\n";

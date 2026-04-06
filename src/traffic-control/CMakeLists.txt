@@ -16,6 +16,7 @@ build_lib(
     model/prio-queue-disc.cc
     model/queue-disc.cc
     model/hybrid-aqm-queue-disc.cc
+    model/hybrid-aqm-v2-queue-disc.cc
     model/red-queue-disc.cc
     model/tbf-queue-disc.cc
     model/traffic-control-layer.cc
@@ -35,6 +36,7 @@ build_lib(
     model/prio-queue-disc.h
     model/queue-disc.h
     model/hybrid-aqm-queue-disc.h
+    model/hybrid-aqm-v2-queue-disc.h
     model/red-queue-disc.h
     model/tbf-queue-disc.h
     model/traffic-control-layer.h

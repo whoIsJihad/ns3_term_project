@@ -1,0 +1,34 @@
+enqueue:
+    when a packet comes we put a label of that time 
+    take the front packet of queue
+    compute the delay of the front packet . lets say delay is x ms
+    we call updateProb(x)
+    we drop the packet based on probability if random gen tells so
+    or else  drop if the queue size gets too big if we add this packet
+ 
+dequeue:
+    just take the element in front of quueue and throw it into the DLL
+
+updateProb:
+    it updates the minimum delay of the observation window
+    if updateInterval hasnt passed yet : return
+
+    convert min delay , current delay , target delay milli sec -> micro sec
+    new var -> delay_us = min delay or current delay (based on availability)
+    err= delay_us- target
+
+    if (err < 100 us) integral_error =0
+    else integral_error += integral_error
+    clamp integral_error within [-50000,50000]
+
+    calculate control low like PIE
+    newProb= currenProb + control/50000
+    clamp newProb within [0,0.99]
+
+    if (current delay > max_delay ) push_probablity to 80 percent
+    if cuurent_packets  > queueBackStop :
+        multiply probability with boost factor
+    if observation window exceeds :
+        update min queue delay = curr delay
+        integral_error =0
+        
