@@ -77,3 +77,25 @@ graph_trends.md
 # - src/**      (NS-3 framework)
 # - contrib/**  (custom modules)
 # - *.cc, *.h   (C++ source)
+
+# Virtualenv and build lock
+.venv/
+.venv/*
+.lock-ns3_linux_build
+
+# Backups and large archives
+old_simulations/backup_*/
+"report stuff/"
+
+# Scratch outputs and generated artifacts (keep source .cc files)
+scratch/*.o
+scratch/*.so
+scratch/*.dat
+scratch/*.csv
+scratch/*.png
+scratch/*.ipynb
+
+# Specific generated CSVs and large PDFs to untrack
+graph_values_latest.csv
+NS2--project Submission Checklist.pdf
+defense.pdf
