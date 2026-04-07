@@ -1,108 +1,17 @@
-1) What is hotspot node?
-Hotspot node is the common sender node when singleBottleneck=true.
-
-In code:
-- srcId = hotspotNode
-
-Meaning:
-- All application flows originate from one node.
-- That creates traffic concentration near one sender queue, which helps compare queue algorithms.
-
-
-2) What is queue contention?
-Queue contention means multiple packets/flows competing for the same queue/buffer at the same time.
-
-In this experiment:
-- Many UDP flows are generated.
-- They all target one receiver in bottleneck mode.
-- Their packets compete in a limited queue (queueSizePackets).
-
-If offered load is high and queue is small:
-- queue fills,
-- delay increases,
-- drops increase,
-- AQM behavior becomes visible.
-
-
-3) Explain the traffic generator code properly
-For each flow i (loop from i=0 to nFlows-1), code does this:
-
-A) Choose sender and receiver IDs
-- default: srcId=i%nNodes, dstId=(i+1)%nNodes
-- bottleneck mode: srcId=hotspotNode, dstId=bottleneckReceiver
-
-B) Choose a unique UDP port
-- flowPort = basePort + i
-
-C) Create UDP sender (OnOffHelper)
-- target address = receiver IP + flowPort
-- OnTime=1, OffTime=0 (always on)
-- PacketSize set by packetSize
-- DataRate = packetsPerSecond * packetSize * 8 bits/s
-
-D) Install sender app
-- starts at appStartTime
-- stops at appStopTime
-
-E) Create UDP sink on receiver
-- listens on flowPort
-- starts at 0
-- stops at simStopTime
-
-
-4) How are different ports maintained and why?
-Different ports are made by:
-- flowPort = basePort + i
-
-So flow 0 listens on 9000, flow 1 on 9001, ...
-
-Why this is important:
-- Each flow has its own socket endpoint.
-- FlowMonitor can distinguish flows cleanly.
-- End metrics can filter only app traffic by destination port range [basePort, basePort+nFlows).
-
-
-5) How are metrics computed at the end?
-After simulation run:
-- monitor->GetFlowStats() gets all observed flow stats.
-- classifier->FindFlow(flowId) returns tuple for each flow.
-
-Filter step:
-- keep only UDP flows (protocol==17)
-- keep only destination ports in app range
-
-Then accumulate:
-- txPackets += flow.txPackets
-- rxPackets += flow.rxPackets
-- totalRxBytes += flow.rxBytes
-- totalDelayMs += delaySum (converted to ms)
-- totalDelaySamples += rxPackets
-
-Final formulas:
-- Throughput_Mbps = totalRxBytes*8 / (appDuration*1e6)
-- Delay_ms = totalDelayMs / totalDelaySamples
-- PDR = rxPackets*100/txPackets
-- DropRatio = (txPackets-rxPackets)*100/txPackets
-
-
-6) Bottleneck mode visual: who sends to who?
-When singleBottleneck=true:
-
-- Sender of all app flows: hotspotNode
-- Receiver of all app flows: bottleneckReceiver
-- Queue disc under test is installed on hotspot device queue (in this setup)
-
-So logical flow pattern is:
-- hotspotNode -> bottleneckReceiver for flow 0 (port 9000)
-- hotspotNode -> bottleneckReceiver for flow 1 (port 9001)
-- ...
-- hotspotNode -> bottleneckReceiver for flow nFlows-1
-
-Visual generated with Python (pygame):
-- Script: scratch/visualize_bottleneck_topology.py
-- Output image: experiment_results_wireless/bottleneck_topology_pygame.png
-
-Run example:
-/home/jihad/ns-allinone-3.43/ns-3.43/.venv/bin/python scratch/visualize_bottleneck_topology.py --nNodes=10 --hotspotNode=0 --bottleneckReceiver=1 --nFlows=8 --saveFrame=experiment_results_wireless/bottleneck_topology_pygame.png
-
-Open the PNG file in VS Code to see the topology and flow arrows.
+ questions :
+    
+    1.// Topology 3 (scaled): many sources -> agg router -> core router -> destination.
+    2.if (nFlows > static_cast<uint32_t>(65535 - basePort))
+    {
+        std::cerr << "nFlows exceeds port range\n";
+        return 2;
+    }
+    why is that? why cant we have num flows exceed port range? cant two diff dest has same port?
+    3.move these checks of turnable knobs through cmd line inside another function if u can 
+    like nNodes, nFlows , appStartTime and others.
+    4.
+    what considered as a TxPacket and rxPacket?what does
+    txPackets and rxPackets count? like really?
+    5.i dont understand how are you changin the parameters and running them.
+like it should have 10*node_list*flow_list*trafficrates*speeds right? or are you doing something else??
+also make sure the default speed is never zero on any node of wifi.

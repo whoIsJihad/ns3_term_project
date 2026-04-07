@@ -95,20 +95,21 @@ HybridAqmV2QueueDisc::UpdateDropProbability(Time queueDelay)
 {
   Time now = Simulator::Now();
 
-  // Track minimum delay in observation window
+  // Track minimum delay in observation window . Idea stolen from Codel
   if (queueDelay < m_minQueueDelay)
     {
       m_minQueueDelay = queueDelay;
     }
 
-  // Rate-limit PI 
+  // if trying to update the prob too soon , abort
   if (now - m_lastUpdate < m_updateInterval)
     {
       return;
     }
   m_lastUpdate = now;
 
-  // Use minimum delay for error calculation
+  // Use minimum delay for error calculation or current delay if min delay isnt avlble
+
   double minDelayUs = m_minQueueDelay.GetMicroSeconds();
   double currentDelayUs = queueDelay.GetMicroSeconds();
   double targetUs = m_targetDelay.GetMicroSeconds();
@@ -116,7 +117,7 @@ HybridAqmV2QueueDisc::UpdateDropProbability(Time queueDelay)
   double delayUs = (m_minQueueDelay < Time::Max()) ? minDelayUs : currentDelayUs;
   double error = delayUs - targetUs;
 
-  // Anti-windup for integral term
+  //so that integral  error doesnt blow up 
   if (std::abs(error) < 100.0) 
     {
       m_integralError = 0.0;
@@ -129,11 +130,12 @@ HybridAqmV2QueueDisc::UpdateDropProbability(Time queueDelay)
       if (m_integralError < -maxIntegral) m_integralError = -maxIntegral;
     }
 
-  // PI control law with higher gains for faster response
+  //idea stolen from PI control law
   
   double control = m_kp * error + m_ki * m_integralError;
   double newProb = m_currentDropProb + control / 50000.0;
   
+  //clamping again
   if (newProb < 0.0) newProb = 0.0;
   if (newProb > 0.99) newProb = 0.99;
   m_currentDropProb = newProb;
@@ -147,21 +149,21 @@ HybridAqmV2QueueDisc::UpdateDropProbability(Time queueDelay)
        m_currentDropProb = std::min(0.99, safetyProb);
     }
 
-  // NEW BACKSTOP: If queue buildup exceeds threshold, aggressively increase drops
+  //  If queue buildup exceeds threshold, aggressively increase drops (stolen from queue length based AQM like red)
   // This prevents catastrophic backlog formation in single-flow scenarios
   uint32_t currentPackets = GetInternalQueue(0)->GetNPackets();
   if (currentPackets > m_queueBackstop)
     {
       // Queue is getting too large: boost drop probability
       double overflow = (double)(currentPackets - m_queueBackstop);
-      double boostFactor = 1.0 + (overflow / 5.0); // STRONGER BOOST 
+      double boostFactor = 1.0 + (overflow / 5.0); 
       
       // Ensure we have a significant base probability (e.g. 10%) before boosting
       double baseProb = std::max(m_currentDropProb, 0.10); 
       m_currentDropProb = std::min(0.99, baseProb * boostFactor);
     }
 
-  // Periodic reset of observation window (faster than v1: 50ms instead of 100ms)
+  // Periodically resetting  of observation window 
   if (now - m_lastResetTime > m_observationWindow)
     {
       m_minQueueDelay = queueDelay; 

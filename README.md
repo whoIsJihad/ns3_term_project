@@ -1,4 +1,3 @@
-# The Network Simulator, Version 3
 
 ## AQM Project Quick Start (This Workspace)
 
@@ -6,32 +5,37 @@ This repository includes custom AQM experiment code on top of ns-3.
 If you want to run the project work done here (not only upstream ns-3 examples), use:
 
 - Main project guide: `README_AQM_PROJECT.md`
-- Unified runner: `scratch/run_hybrid_sweep.py`
-- Simulation sources: `scratch/*_topology*.cc`
+- Unified final runner: `scratch/run_unified_final_sweep.py`
+- Unified wired simulation: `scratch/wired_topology3_unified.cc`
+- Unified wireless simulation: `scratch/wifi_mobile_unified.cc`
+- Wireless algorithms supported: `hybrid`, `red`, `codel`, `pie`, `droptail`
+- Split wireless files were archived to backup: `old_simulations/backup_20260406_213000_wifi_split_cleanup/`
+- Detailed pipeline notes: `scratch/UNIFIED_PIPELINE_README.md`
+- Full beginner-to-advanced guide: `final_ns3_readme.md`
 
 Run from project root:
 
 ```shell
-python3 scratch/run_hybrid_sweep.py --profiles balanced --output-dir experiment_results/my_run
+python3 scratch/run_unified_final_sweep.py --run-name final
 ```
 
 What this produces in your output folder:
 
-- `all_results.csv` (master combined CSV)
-- `raw/` (raw per-run CSV files)
-- `graphs/` (auto-generated plots)
-- `algorithm_review.md` (short structured review)
+- `experiment_results/<run-name>_YYYYMMDD_HHMMSS/all_results.csv` (master combined CSV)
+- `experiment_results/<run-name>_YYYYMMDD_HHMMSS/raw/` (stdout/stderr per run)
+- `experiment_results/<run-name>_YYYYMMDD_HHMMSS/plots/` (auto-generated plots)
+- `experiment_results/<run-name>_YYYYMMDD_HHMMSS/final_report.md` (submission-focused markdown report)
 
 Optional useful flags:
 
-- `--interactive` prompt-based configuration
-- `--clean-output` clear output folder before run
 - `--skip-build` skip build step if already built
-- `--dry-run` print commands without executing
-- `--incoming-pressure-ratio-t1` incoming ratio for topology 1
-- `--incoming-pressure-ratio-t2` incoming ratio for topology 2
-- `--incoming-pressure-ratio-t3` incoming ratio for topology 3
-- `--aggregate-pressure-ratio-t3` aggregate ratio for topology 3
+- `--plots-only` regenerate plots/report from existing CSV
+- `--run-name` custom prefix for timestamped run folder
+- `--output-dir` explicit folder (use this to resume exact same run folder)
+- `--rerun-completed` rerun cases even if already marked complete in CSV
+- `--wired-algorithms` choose wired algorithms (e.g., `hybrid,red,codel,pie,droptail`)
+- `--wireless-algorithms` choose wireless algorithms (`hybrid,red,codel,pie,droptail`)
+- `--nodes`, `--flows`, `--traffic-rates`, `--speeds` override sweep axes
 
 [![codecov](https://codecov.io/gh/nsnam/ns-3-dev-git/branch/master/graph/badge.svg)](https://codecov.io/gh/nsnam/ns-3-dev-git/branch/master/)
 [![Gitlab CI](https://gitlab.com/nsnam/ns-3-dev/badges/master/pipeline.svg)](https://gitlab.com/nsnam/ns-3-dev/-/pipelines)

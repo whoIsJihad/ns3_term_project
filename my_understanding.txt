@@ -7,7 +7,7 @@ enqueue:
     or else  drop if the queue size gets too big if we add this packet
  
 dequeue:
-    just take the element in front of quueue and throw it into the DLL
+    just take the element in front of quueue and throw it into the network layer
 
 updateProb:
     it updates the minimum delay of the observation window
@@ -18,7 +18,7 @@ updateProb:
     err= delay_us- target
 
     if (err < 100 us) integral_error =0
-    else integral_error += integral_error
+    else integral_error += err
     clamp integral_error within [-50000,50000]
 
     calculate control low like PIE
@@ -32,3 +32,221 @@ updateProb:
         update min queue delay = curr delay
         integral_error =0
         
+
+
+Wired Topology:
+Understanding:
+    if nNodes=6 then 
+        
+        n1->\
+
+        n2->\
+             acc link         agg link              btleck link
+        n3----->->->AggRouter-------->>>CoreRouter--------------->Destination(n6)
+            /
+        n4->
+            /
+        n5->
+        tch installed at the outgoing interface for Core Router
+
+
+============================================================
+ISSUES + FIXES APPLIED (DETAILED, FINAL PREP)
+============================================================
+
+This section is the deep explanation of what was wrong, why it happened,
+what I changed, and what behavior to expect now.
+
+
+1) Wi-Fi "death" / zero throughput points / no clear pattern
+------------------------------------------------------------
+
+Observed symptom:
+- Some wireless points showed throughput=0 and PDR=0 at certain pps values.
+- It looked random (example: 400 or 440 bad, while some nearby point looked better).
+
+Actual root causes (combined effect):
+
+A) Offered load was too high for configured PHY:
+- Wi-Fi mode is fixed at 802.11g with ErpOfdmRate6Mbps.
+- Offered load per flow = packetsPerSecond * packetSize * 8.
+- With many flows in hotspot mode, total offered load can be far above 6 Mbps.
+- This is not normal congestion only; this can become collapse.
+
+B) Hotspot bottleneck mode concentrates traffic:
+- Default singleBottleneck=true means many flows share hotspot sender/receiver path.
+- Contention and queue stress become severe.
+
+C) Mobility + route dynamics produce non-monotonic behavior:
+- AODV route changes + collisions + queue policy interactions are nonlinear.
+- So pps=500 can sometimes look better than 400 for one seed (not a logic error).
+
+D) Seed handling matters:
+- If seed is fixed, repeated runs are deterministic.
+- If seeds vary, values vary (expected in mobile wireless).
+
+Fixes applied:
+- Lower default pps sweep in runner:
+    traffic-rates default changed to 30,60,90,120,150.
+- base-pps default changed to 90.
+- RngRun support is now integrated in runner with --rng-runs.
+- Added routing resilience defaults in wifi simulation:
+    ActiveRouteTimeout=15s and RreqRetries=5.
+- Added CLI switch to disable hotspot mode when needed:
+    --no-wireless-single-bottleneck.
+
+Expected effect now:
+- Default runs are less collapse-prone.
+- Wireless trends are still variable (mobile network), but less extreme.
+- You can explicitly run multi-seed averages.
+
+
+2) Queue size mismatch (wired=100, wireless=60)
+-----------------------------------------------
+
+Observed issue:
+- Wired and wireless had different default queue sizes.
+- That hurts comparability in cross-topology discussion.
+
+Fix applied:
+- Wireless queue default changed to 100 in:
+    a) runner defaults
+    b) wifi_mobile_unified defaults
+- Wired already had 100.
+
+Why this matters:
+- Same default queue limit reduces one unnecessary source of bias.
+- Cross-topology interpretation becomes cleaner.
+
+
+3) "Is this battery death?" confusion
+-------------------------------------
+
+Observed concern:
+- Throughput collapse could be confused with node energy depletion.
+
+Fix applied:
+- initialEnergyJ default set to 1000000.0 in wireless simulation and runner default.
+
+Meaning:
+- Battery depletion is no longer the likely reason for throughput death in normal run duration.
+- Failures now mostly reflect routing/medium/queue dynamics.
+
+
+4) Bonus static 802.11 mode support
+-----------------------------------
+
+Requested behavior:
+- Run a static (nodeSpeed=0) wireless suite for bonus marks.
+
+Fix applied in runner:
+- Added:
+    --run-bonus      (normal + bonus static)
+    --onlybonus      (only static suite)
+    --skip-bonus     (force skip bonus)
+
+How bonus static is built:
+- Uses wireless scenarios with nodeSpeed fixed to 0.
+- Sweeps nodes, flows, traffic-rates for static mode.
+
+Important reporting fix:
+- Added BonusMode field to CSV rows.
+- Plot/report/value export now prefer normal mode rows if present,
+    so bonus rows do not pollute your main final report unless intended.
+
+
+5) Documentation quality of wifi file
+-------------------------------------
+
+Problem:
+- File was hard to review quickly before finals.
+
+Fix applied:
+- Added clear sectioned comments in wifi_mobile_unified.cc:
+    Section 1 defaults
+    Section 2 CLI
+    Section 3 validation
+    Section 4 nodes
+    Section 5 PHY/MAC
+    Section 6 mobility
+    Section 7 routing
+    Section 8 queue-disc
+    Section 9 IP
+    Section 10 energy
+    Section 11 traffic
+    Section 12 metrics
+    Section 13 CSV output
+
+Goal:
+- You can explain each block directly during viva.
+
+
+6) RngRun explanation (simple)
+------------------------------
+
+What is RngRun?
+- It is the random seed/run selector used by ns-3 RNG streams.
+
+Why needed?
+- Wireless mobile results are seed-sensitive.
+- One seed can be lucky/unlucky.
+
+How to use now:
+- --rng-runs 1,2,3
+
+What happens in runner:
+- Runner loops over each RngRun value.
+- It passes --RngRun to each ns-3 command.
+- CSV stores the RngRun value per row.
+
+
+7) Current finals default state (after fixes)
+---------------------------------------------
+
+- traffic-rates: 30,60,90,120,150
+- base-pps: 90
+- wired-queue-packets: 100
+- wireless-queue-packets: 100
+- wireless AODV timeout: 15s
+- wireless RREQ retries: 5
+- wireless initial energy: 1000000 J
+- rng-runs default: 1
+
+
+8) Recommended run commands for finals
+--------------------------------------
+
+Main finals run (normal suite only):
+python3 scratch/run_unified_final_sweep.py --run-name finals_main --skip-bonus
+
+Main finals run with 3 seeds:
+python3 scratch/run_unified_final_sweep.py --run-name finals_main_seeded --skip-bonus --rng-runs 1,2,3
+
+Run normal + bonus static:
+python3 scratch/run_unified_final_sweep.py --run-name finals_with_bonus --run-bonus
+
+Run only bonus static:
+python3 scratch/run_unified_final_sweep.py --run-name finals_bonus_only --onlybonus --skip-wired
+
+Disable hotspot mode (optional test):
+python3 scratch/run_unified_final_sweep.py --run-name finals_distributed --no-wireless-single-bottleneck
+
+
+9) Final note
+-------------
+
+Are issues 100% eliminated?
+- No wireless mobile experiment is ever 100% noise-free.
+- But the major avoidable causes were fixed:
+    overloaded default pps,
+    weak routing defaults,
+    missing seed control,
+    queue-size mismatch,
+    and missing bonus workflow controls.
+
+This is now a clean, runnable, finals-ready state.
+
+
+   
+
+

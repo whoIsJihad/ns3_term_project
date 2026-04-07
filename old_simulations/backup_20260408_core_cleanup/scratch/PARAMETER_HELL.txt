@@ -1,0 +1,118 @@
+UNIFORM PARAMETER MAP (RUNNER -> WIRED/WIFI)
+
+This file is the source of truth for "where a parameter starts" and "where it is consumed".
+
+1) Sweep-level parameters (runner only)
+
+- nodes: [20, 40, 60, 80, 100]
+- flows: [10, 20, 30, 40, 50]
+- traffic-rates: [100, 200, 300, 400, 500]
+- speeds: [5, 10, 15, 20, 25]
+
+- base-nodes: 60
+- base-flows: 30
+- base-pps: 300
+- base-speed: 15
+
+2) Shared runtime parameters
+
+- packet-size: 1024
+- app-start-time: 5.0
+- app-stop-time: 15.0
+- sim-stop-time: 20.0
+- run-timeout-sec: 1800
+
+3) Topology-specific parameters
+
+Wired only:
+- wired-queue-packets: 100
+- wired-bottleneck-mbps: 10
+- wired-incoming-ratio: 20
+- wired-aggregate-ratio: 6
+- wired-access-delay-ms: 2.0
+- wired-medium-delay-ms: 5.0
+- wired-bottleneck-delay-ms: 10.0
+
+Wireless only:
+- wireless-queue-packets: 60
+- wireless-single-bottleneck: true
+- wireless-hotspot-node: 0
+- wireless-bottleneck-receiver: 1
+- wireless-pause-time: 0.0
+- wireless-area-size: 150.0
+- wireless-max-range-factor: 1.5
+
+4) Shared AQM tuning parameters (UNIFORM for wired + wifi)
+
+RED:
+- aqm-red-min-th-ratio: 0.25
+- aqm-red-max-th-ratio: 0.75
+- aqm-red-qw: 0.004
+- aqm-red-link-bandwidth-mbps: 100
+- aqm-red-link-delay-ms: 5.0
+
+CoDel:
+- aqm-codel-target-ms: 5.0
+- aqm-codel-interval-ms: 50.0
+
+PIE:
+- aqm-pie-queue-delay-reference-ms: 5.0
+- aqm-pie-tupdate-ms: 16.0
+- aqm-pie-a: 0.25
+- aqm-pie-b: 2.5
+
+Hybrid AQM:
+- aqm-hybrid-target-delay-ms: 5.0
+- aqm-hybrid-max-delay-ms: 30.0
+- aqm-hybrid-kp: 0.4
+- aqm-hybrid-ki: 0.04
+- aqm-hybrid-update-interval-ms: 20.0
+- aqm-hybrid-observation-window-ms: 100.0
+- aqm-hybrid-backstop-ratio: 0.8
+
+5) Parameter flow (important for supervisor explanation)
+
+Step A: Runner parses CLI
+- File: scratch/run_unified_final_sweep.py
+- parse_args() defines every CLI argument (including shared AQM args).
+
+Step B: Runner validates CLI
+- validate_args() checks constraints (positive values, RED max > min, hybrid backstop ratio in (0,1), etc.).
+
+Step C: Runner builds ns-3 command string
+- build_ns3_argument() creates command text for wired or wifi.
+- Same shared AQM flags are appended in BOTH command paths.
+
+Step D: ns-3 C++ binary receives flags
+- Wired binary: scratch/wired_topology3_unified.cc
+- Wireless binary: scratch/wifi_mobile_unified.cc
+- In each file, CommandLine cmd.AddValue(...) maps CLI values into local variables.
+
+Step E: C++ validates values
+- Both binaries validate AQM values before simulation starts.
+
+Step F: Values are applied into queue-disc attributes
+- Both binaries call ConfigureQueueDisc(...) with the same AQM parameter set.
+- ConfigureQueueDisc(...) maps values to ns3 queue-disc attributes:
+  - RED: MinTh/MaxTh/QW/LinkBandwidth/LinkDelay
+  - CoDel: Target/Interval
+  - PIE: QueueDelayReference/Tupdate/A/B
+  - Hybrid: TargetDelay/MaxDelay/Kp/Ki/UpdateInterval/ObservationWindow/QueueBackstop
+
+Step G: Queue size finalization
+- Each binary still applies queueSizePackets to installed qdiscs.
+- queueSizePackets is topology-specific (wired and wifi can intentionally differ).
+
+6) What is now uniform vs non-uniform
+
+Uniform now:
+- AQM tuning knobs and names
+- Validation logic for AQM values
+- ConfigureQueueDisc attribute wiring model
+
+Still intentionally non-uniform:
+- Topology and mobility parameters
+- Queue size defaults (wired=100, wifi=60)
+- Wired-only link hierarchy parameters and wireless-only mobility/radio parameters
+
+
